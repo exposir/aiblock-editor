@@ -32,7 +32,7 @@ interface PointerGesture {
 
 type Gesture =
   | (PointerGesture & { kind: 'handle'; blockPos: number; source: BlockDragSource })
-  | (PointerGesture & { kind: 'marquee'; parentStart: number; original: Selection })
+  | (PointerGesture & { kind: 'marquee'; parentStart: number; original: Selection; startPage: Point })
 
 interface DropIndicator {
   readonly rect: Rect
@@ -47,13 +47,26 @@ interface ActiveBlock extends MeasuredBlock {
 const handleWidth = 48
 const handleHeight = 26
 const gestureThreshold = 5
+const edgeScrollZone = 56
+const minEdgeVelocity = 180
+const maxEdgeVelocity = 1600
 
 function pointOf(event: Pick<PointerEvent, 'clientX' | 'clientY'>): Point {
   return { x: event.clientX, y: event.clientY }
 }
 
-function dropAt(editor: Editor, source: BlockDragSource, point: Point) {
-  const block = blockAtPoint(editor.view, point, 6)
+function pointForDrop(doc: Document, win: Window, point: Point): Point {
+  const headerBottom = doc.querySelector<HTMLElement>('[data-editor-sticky-header]')
+    ?.getBoundingClientRect().bottom ?? 0
+  const top = Math.min(Math.max(0, headerBottom > 0 ? Math.ceil(headerBottom) + 1 : 0), Math.max(0, win.innerHeight - 1))
+  return {
+    x: Math.min(Math.max(0, point.x), Math.max(0, win.innerWidth - 1)),
+    y: Math.min(Math.max(Math.max(0, point.y), top), Math.max(top, win.innerHeight - 1)),
+  }
+}
+
+function dropAt(editor: Editor, source: BlockDragSource, point: Point, doc: Document, win: Window) {
+  const block = blockAtPoint(editor.view, pointForDrop(doc, win, point), 6)
   if (!block) return null
   const side = getBlockDropSide(block.rect, point, allowsColumnDrop(editor.state.doc, source, block.pos))
   const transaction = createBlockMoveTransaction(editor.state, source, { blockPos: block.pos, side })
@@ -157,6 +170,8 @@ export function BlockHandleOverlay({ editor, surface, host, blockHash, onQuickIn
     if (!shell || !win) return
     let lastMove: PointerEvent | null = null
     let frame = 0
+    let scrollFrame = 0
+    let lastScrollAt = 0
     let marqueeBlocks: MeasuredBlock[] | undefined
 
     function setSelection(selection: Selection) {
@@ -164,8 +179,20 @@ export function BlockHandleOverlay({ editor, surface, host, blockHash, onQuickIn
     }
 
     function marqueeSelection(current: Extract<Gesture, { kind: 'marquee' }>, point: Point) {
-      const rect = marqueeRect(current.start, point)
-      const endpoints = marqueeEndpoints(marqueeBlocks ??= measureBlocks(editor.view), rect, current.parentStart, point.y < current.start.y)
+      const endPage = { x: point.x + win!.scrollX, y: point.y + win!.scrollY }
+      const pageRect = marqueeRect(current.startPage, endPage)
+      const rect = {
+        left: pageRect.left - win!.scrollX,
+        right: pageRect.right - win!.scrollX,
+        top: pageRect.top - win!.scrollY,
+        bottom: pageRect.bottom - win!.scrollY,
+      }
+      const endpoints = marqueeEndpoints(
+        marqueeBlocks ??= measureBlocks(editor.view),
+        rect,
+        current.parentStart,
+        endPage.y < current.startPage.y,
+      )
       const selection = endpoints && MultiBlockSelection.tryCreate(editor.state.doc, endpoints.anchor, endpoints.head)
       setSelection(selection ?? current.original)
       const origin = layerOrigin()
@@ -174,6 +201,12 @@ export function BlockHandleOverlay({ editor, surface, host, blockHash, onQuickIn
 
     function stop(current: Gesture, canceled: boolean) {
       gesture.current = null
+      lastMove = null
+      if (frame) {
+        win!.cancelAnimationFrame(frame)
+        frame = 0
+      }
+      stopAutoScroll()
       invalidateGeometry()
       if (current.capture.hasPointerCapture(current.pointerId)) current.capture.releasePointerCapture(current.pointerId)
       if (canceled && current.kind === 'marquee' && current.started && current.doc === editor.state.doc) {
@@ -185,6 +218,12 @@ export function BlockHandleOverlay({ editor, surface, host, blockHash, onQuickIn
 
     function hasMoved(current: Gesture, point: Point): boolean {
       return Math.hypot(point.x - current.start.x, point.y - current.start.y) >= gestureThreshold
+    }
+
+    function editorChanged() {
+      invalidateGeometry()
+      const current = gesture.current
+      if (current) stop(current, true)
     }
 
     function renderPointer(event: PointerEvent) {
@@ -203,7 +242,7 @@ export function BlockHandleOverlay({ editor, surface, host, blockHash, onQuickIn
           if (current.kind === 'marquee') editor.view.focus()
         }
         if (current.kind === 'handle') {
-          const result = dropAt(editor, current.source, point)
+          const result = dropAt(editor, current.source, point, doc, win!)
           const origin = layerOrigin()
           setDrop(result && origin ? { rect: offsetRect(result.indicator.rect, origin), side: result.indicator.side } : null)
         } else marqueeSelection(current, point)
@@ -226,6 +265,7 @@ export function BlockHandleOverlay({ editor, surface, host, blockHash, onQuickIn
 
     function queuePointer(event: PointerEvent) {
       lastMove = event
+      if (gesture.current) ensureAutoScroll()
       if (frame) return
       frame = win!.requestAnimationFrame(() => {
         frame = 0
@@ -255,12 +295,81 @@ export function BlockHandleOverlay({ editor, surface, host, blockHash, onQuickIn
       }
     }
 
+    function stopAutoScroll() {
+      if (scrollFrame) win!.cancelAnimationFrame(scrollFrame)
+      scrollFrame = 0
+      lastScrollAt = 0
+    }
+
+    function edgeVelocity(clientY: number): number {
+      const headerBottom = doc.querySelector<HTMLElement>('[data-editor-sticky-header]')
+        ?.getBoundingClientRect().bottom ?? 0
+      const topEdge = Math.max(0, headerBottom) + edgeScrollZone
+      const bottomEdge = win!.innerHeight - edgeScrollZone
+      let direction = 0
+      let depth = 0
+      if (clientY <= topEdge) {
+        direction = -1
+        depth = topEdge - clientY
+      } else if (clientY >= bottomEdge) {
+        direction = 1
+        depth = clientY - bottomEdge
+      }
+      if (!direction) return 0
+      const pressure = Math.min(1, Math.max(0, depth / edgeScrollZone))
+      return direction * (minEdgeVelocity + (maxEdgeVelocity - minEdgeVelocity) * pressure * pressure)
+    }
+
+    function autoScroll(now: number) {
+      scrollFrame = 0
+      const current = gesture.current
+      if (!current || !lastMove || !current.started && !hasMoved(current, pointOf(lastMove))) {
+        lastScrollAt = 0
+        return
+      }
+      const dt = Math.min(32, Math.max(1, lastScrollAt ? now - lastScrollAt : 1000 / 60))
+      lastScrollAt = now
+      const velocity = edgeVelocity(lastMove.clientY)
+      if (!velocity) {
+        lastScrollAt = 0
+        return
+      }
+      const maxScroll = Math.max(0,
+        Math.max(doc.documentElement?.scrollHeight ?? 0, doc.body?.scrollHeight ?? 0) - win!.innerHeight)
+      const before = win!.scrollY
+      if ((velocity < 0 && before <= 0) || (velocity > 0 && before >= maxScroll)) {
+        lastScrollAt = 0
+        return
+      }
+      const next = Math.min(maxScroll, Math.max(0, before + velocity * dt / 1000))
+      if (next === before) {
+        lastScrollAt = 0
+        return
+      }
+      win!.scrollTo(0, next)
+      invalidateGeometry()
+      renderPointer(lastMove)
+      if (gesture.current && lastMove && !scrollFrame && edgeVelocity(lastMove.clientY)) {
+        scrollFrame = win!.requestAnimationFrame(autoScroll)
+      }
+    }
+
+    function ensureAutoScroll() {
+      const current = gesture.current
+      if (!current || !lastMove || scrollFrame) return
+      if (!current.started && !hasMoved(current, pointOf(lastMove))) return
+      if (!edgeVelocity(lastMove.clientY)) return
+      lastScrollAt = 0
+      scrollFrame = win!.requestAnimationFrame(autoScroll)
+    }
+
     function startMarquee(event: PointerEvent) {
       const target = event.target
       if (!(target instanceof HTMLElement) || layer.current?.contains(target)) return
       if (menuRef.current) setMenu(false)
       if (event.button !== 0 || !event.isPrimary || gesture.current || !editor.isEditable ||
-          target.closest('button, a, input, [contenteditable="false"]')) return
+          host.contains(target) ||
+          target.closest('button, a, input, select, textarea, label, [contenteditable="false"], [data-editor-overlay]')) return
 
       const bounds = shell!.getBoundingClientRect()
       const pageGutter = target === doc.body || target.parentElement === doc.body
@@ -281,6 +390,7 @@ export function BlockHandleOverlay({ editor, surface, host, blockHash, onQuickIn
         capture: shell!,
         pointerId: event.pointerId,
         start: point,
+        startPage: { x: point.x + win!.scrollX, y: point.y + win!.scrollY },
         started: false,
         original: editor.state.selection,
         parentStart,
@@ -298,7 +408,7 @@ export function BlockHandleOverlay({ editor, surface, host, blockHash, onQuickIn
       if (current.kind === 'handle') {
         if (!moved) activateHandle(current.blockPos)
         else {
-          const result = dropAt(editor, current.source, point)
+          const result = dropAt(editor, current.source, point, doc, win!)
           if (result) {
             editor.view.dispatch(result.transaction)
             editor.view.focus()
@@ -334,9 +444,10 @@ export function BlockHandleOverlay({ editor, surface, host, blockHash, onQuickIn
     doc.addEventListener('keydown', escape, true)
     win.addEventListener('scroll', followDragScroll, { capture: true, passive: true })
     editor.on('selectionUpdate', showSelected)
-    editor.on('update', invalidateGeometry)
+    editor.on('update', editorChanged)
     return () => {
       win.cancelAnimationFrame(frame)
+      stopAutoScroll()
       stopLayout()
       doc.removeEventListener('pointerdown', startMarquee, true)
       doc.removeEventListener('pointermove', queuePointer)
@@ -346,9 +457,9 @@ export function BlockHandleOverlay({ editor, surface, host, blockHash, onQuickIn
       doc.removeEventListener('keydown', escape, true)
       win.removeEventListener('scroll', followDragScroll, true)
       editor.off('selectionUpdate', showSelected)
-      editor.off('update', invalidateGeometry)
+      editor.off('update', editorChanged)
     }
-  }, [editor, surface])
+  }, [editor, host, surface])
 
   return createPortal(
     <div ref={layer} className="block-overlay" data-block-overlay="">

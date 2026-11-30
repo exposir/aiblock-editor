@@ -23,7 +23,7 @@ function Fixture({ editor, onQuickInsert }: {
   const [host, setHost] = useState<HTMLDivElement | null>(null)
 
   return <>
-    <header><button type="button">编辑器外部</button></header>
+    <header data-editor-sticky-header=""><button type="button">编辑器外部</button></header>
     <main ref={surface} data-document-surface="">
       <EditorContent editor={editor} />
       <div ref={setHost} data-document-overlays="" />
@@ -49,6 +49,74 @@ function mountOverlay() {
     block.getBoundingClientRect = () => new DOMRect(120, 100 + index * 60, 300, 40)
   }
   return { editor, onQuickInsert, host, body }
+}
+
+function setScrollMetrics(
+  y: number,
+  height: number,
+  viewport: number,
+  headerBottom: number,
+  onScroll?: () => void,
+) {
+  let currentY = y
+  const documentHeight = Object.getOwnPropertyDescriptor(document.documentElement, 'scrollHeight')
+  const bodyHeight = Object.getOwnPropertyDescriptor(document.body, 'scrollHeight')
+  const innerHeight = Object.getOwnPropertyDescriptor(window, 'innerHeight')
+  const scrollY = Object.getOwnPropertyDescriptor(window, 'scrollY')
+  Object.defineProperty(document.documentElement, 'scrollHeight', { configurable: true, get: () => height })
+  Object.defineProperty(document.body, 'scrollHeight', { configurable: true, get: () => height - 100 })
+  Object.defineProperty(window, 'innerHeight', { configurable: true, get: () => viewport })
+  Object.defineProperty(window, 'scrollY', { configurable: true, get: () => currentY })
+  const header = document.querySelector<HTMLElement>('[data-editor-sticky-header]')!
+  const headerRect = Object.getOwnPropertyDescriptor(header, 'getBoundingClientRect')
+  header.getBoundingClientRect = () => new DOMRect(0, 0, 800, headerBottom)
+  const scrollTo = vi.spyOn(window, 'scrollTo').mockImplementation((_x, top) => {
+    currentY = typeof top === 'number' ? Math.max(0, top) : 0
+    onScroll?.()
+  })
+  onTestFinished(() => {
+    const restore = (target: object, property: string, descriptor?: PropertyDescriptor) => {
+      if (descriptor) Object.defineProperty(target, property, descriptor)
+      else Reflect.deleteProperty(target, property)
+    }
+    restore(document.documentElement, 'scrollHeight', documentHeight)
+    restore(document.body, 'scrollHeight', bodyHeight)
+    restore(window, 'innerHeight', innerHeight)
+    restore(window, 'scrollY', scrollY)
+    restore(header, 'getBoundingClientRect', headerRect)
+    scrollTo.mockRestore()
+  })
+  return {
+    getY: () => currentY,
+    setY: (value: number) => { currentY = value },
+  }
+}
+
+function controlAnimationFrames() {
+  let nextId = 1
+  let time = 0
+  const callbacks = new Map<number, FrameRequestCallback>()
+  const request = vi.spyOn(window, 'requestAnimationFrame').mockImplementation(callback => {
+    const id = nextId++
+    callbacks.set(id, callback)
+    return id
+  })
+  const cancel = vi.spyOn(window, 'cancelAnimationFrame').mockImplementation(id => { callbacks.delete(id) })
+  onTestFinished(() => {
+    request.mockRestore()
+    cancel.mockRestore()
+  })
+  return {
+    flushOne(delta = 1000 / 60) {
+      const next = callbacks.entries().next()
+      if (next.done) return
+      const [id, callback] = next.value
+      callbacks.delete(id)
+      time += delta
+      callback(time)
+    },
+    pending: () => callbacks.size,
+  }
 }
 
 function pointer(target: Node, type: string, { x, y }: { x: number; y: number }, pointerId = 1) {
@@ -304,6 +372,105 @@ describe('BlockHandleOverlay', () => {
     await waitFor(() => expect(editor.state.selection.eq(original)).toBe(true))
     pointer(document, 'pointerup', c)
     expect(selectedTexts(editor)).toEqual(['甲', '乙', '丙'])
+  })
+
+  it('框选拖到顶部热区持续向上滚动，起点仍锚定最初文档位置', async () => {
+    const { editor, body } = mountOverlay()
+    const pageTops = [700, 760, 820]
+    const layout = () => {
+      Array.from(body.children).forEach((block, index) => {
+        block.getBoundingClientRect = () => new DOMRect(120, pageTops[index]! - metrics.getY(), 300, 40)
+      })
+    }
+    const metrics = setScrollMetrics(600, 3000, 300, 50, layout)
+    layout()
+    const frames = controlAnimationFrames()
+
+    pointer(body, 'pointerdown', { x: 80, y: 240 })
+    pointer(document, 'pointermove', { x: 240, y: -20 })
+    act(() => frames.flushOne(1000 / 30))
+
+    expect(metrics.getY()).toBeLessThan(600)
+    expect(selectedTexts(editor)).toEqual(['甲', '乙', '丙'])
+    pointer(document, 'pointerup', { x: 240, y: -20 })
+    expect(frames.pending()).toBe(0)
+  })
+
+  it('框选拖到窗口底部外仍持续向下滚动并继续扩选', async () => {
+    const { editor, body } = mountOverlay()
+    const pageTops = [100, 160, 520]
+    const layout = () => {
+      Array.from(body.children).forEach((block, index) => {
+        block.getBoundingClientRect = () => new DOMRect(120, pageTops[index]! - metrics.getY(), 300, 40)
+      })
+    }
+    const metrics = setScrollMetrics(0, 3000, 300, 50, layout)
+    layout()
+    const frames = controlAnimationFrames()
+
+    pointer(body, 'pointerdown', { x: 80, y: 120 })
+    pointer(document, 'pointermove', { x: 240, y: 350 })
+    for (let frame = 0; frame < 8; frame++) act(() => frames.flushOne(1000 / 30))
+
+    expect(metrics.getY()).toBeGreaterThan(0)
+    expect(selectedTexts(editor)).toEqual(['甲', '乙', '丙'])
+    pointer(document, 'pointerup', { x: 240, y: 350 })
+    expect(frames.pending()).toBe(0)
+  })
+
+  it('块手柄拖到顶部热区自动滚屏，并在 pointercancel 时取消挂起帧', async () => {
+    const { editor } = mountOverlay()
+    const metrics = setScrollMetrics(600, 3000, 300, 50)
+    const grip = await hover(b)
+    const frames = controlAnimationFrames()
+
+    pointer(grip, 'pointerdown', { x: 92, y: b.y })
+    pointer(document, 'pointermove', { x: 92, y: 20 })
+    act(() => frames.flushOne())
+    expect(metrics.getY()).toBeLessThan(600)
+    expect(frames.pending()).toBeGreaterThan(0)
+
+    pointer(document, 'pointercancel', { x: 92, y: 20 })
+    expect(frames.pending()).toBe(0)
+    expect(blockTexts(editor)).toEqual(['甲', '乙', '丙'])
+  })
+
+  it('文档更新会立即取消自动滚屏和挂起帧', async () => {
+    const { editor, body } = mountOverlay()
+    const metrics = setScrollMetrics(600, 3000, 300, 50)
+    const frames = controlAnimationFrames()
+
+    pointer(body, 'pointerdown', { x: 80, y: 240 })
+    pointer(document, 'pointermove', { x: 240, y: -20 })
+    act(() => frames.flushOne())
+    expect(metrics.getY()).toBeLessThan(600)
+    expect(frames.pending()).toBeGreaterThan(0)
+    const stoppedAt = metrics.getY()
+
+    act(() => { editor.commands.insertContentAt(1, '新') })
+    expect(frames.pending()).toBe(0)
+    act(() => frames.flushOne())
+    expect(metrics.getY()).toBe(stoppedAt)
+  })
+
+  it('框选不会拦截覆盖层里的下拉框或表单控件', () => {
+    const { editor, host } = mountOverlay()
+    const original = editor.state.selection
+    const strip = document.createElement('div')
+    strip.setAttribute('data-editor-overlay', '')
+    const select = document.createElement('select')
+    select.setAttribute('aria-label', '代码语言')
+    strip.append(select)
+    host.append(strip)
+
+    const event = new MouseEvent('pointerdown', { bubbles: true, cancelable: true, clientX: a.x, clientY: a.y })
+    Object.defineProperties(event, { pointerId: { value: 1 }, isPrimary: { value: true } })
+    fireEvent(select, event)
+
+    expect(event.defaultPrevented).toBe(false)
+    pointer(document, 'pointermove', c)
+    pointer(document, 'pointerup', c)
+    expect(editor.state.selection.eq(original)).toBe(true)
   })
 
   it('firstLineCenter 跳过空白、inert、aria-hidden 和不可编辑文本，采用正文首行的中心', () => {

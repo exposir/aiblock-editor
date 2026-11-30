@@ -27,6 +27,8 @@ describe('code block', () => {
     for (const language of CODE_LANGUAGES) {
       expect(highlightCode(language, 'const name = "汉字 ☀️"').every(token => token.to > token.from)).toBe(true)
     }
+    expect(highlightCode('java', 'public class ReconcileJob {}').some(token => token.className.includes('hljs-keyword'))).toBe(true)
+    expect(highlightCode('yml', 'cron: "0 */5 * * * ?"').some(token => token.className.includes('hljs-attr'))).toBe(true)
     expect(highlightCode('unrecognized', 'const x = 1')).toEqual([])
   })
 
