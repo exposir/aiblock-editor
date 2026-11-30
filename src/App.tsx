@@ -6,10 +6,12 @@ import { getSchema } from '@tiptap/core'
 import type { Editor } from '@tiptap/core'
 import { Check, ChevronDown, ChevronRight, ClipboardCopy, Download, FileDown, FileUp, Keyboard, List, MessagesSquare, PanelLeft, RotateCcw, X } from 'lucide-react'
 import { useCallback, useEffect, useEffectEvent, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react'
+import type { CSSProperties } from 'react'
 import { getDesktopBridge, openMarkdownFile, saveDocumentFile, suggestedFileName } from './desktop/bridge'
 import type { DesktopBridge, DesktopMenuCommand, DocumentFileFormat, MarkdownFile } from './desktop/bridge'
 import { ModeControl, SourceControl, ThemeControl } from './components/EditorControls'
 import type { Appearance, DocumentSource } from './components/EditorControls'
+import { COMMENT_SIDEBAR_CONFIG, NAVIGATION_SIDEBAR_CONFIG, useSidebarWidth } from './components/sidebar-resize'
 import { createEditorExtensions } from './editor/extensions'
 import { docToMarkdown } from './editor/markdown/markdown-codec'
 import { downloadBlob, isMarkdownFile } from './editor/markdown/markdown-files'
@@ -135,6 +137,8 @@ function Workspace({ workspace, anchor, saveFailed, loadFailed, retry, change, r
   const [navigationView, setNavigationView] = useState<NavigationView>('pages')
   const [source, setSource] = useState<DocumentSource>('document')
   const [commentsOpen, setCommentsOpen] = useState(false)
+  const commentResize = useSidebarWidth(COMMENT_SIDEBAR_CONFIG, navigationOpen ? NAVIGATION_SIDEBAR_CONFIG.minWidth : 44)
+  const navigationResize = useSidebarWidth(NAVIGATION_SIDEBAR_CONFIG, commentsOpen ? commentResize.width : 0)
   const [toolsOpen, setToolsOpen] = useState(false)
   const [copiedPageId, setCopiedPageId] = useState<string | null>(null)
   const [notice, setNotice] = useState('')
@@ -503,20 +507,24 @@ function Workspace({ workspace, anchor, saveFailed, loadFailed, retry, change, r
             onClick={() => setDialog({ kind: 'reset' })}><RotateCcw size={17} aria-hidden="true" /></button>
         </div>
       </header>
-      <div className="workspace" data-navigation={navigationOpen} data-comments={commentsOpen}>
+      <div className="workspace" data-navigation={navigationOpen} data-comments={commentsOpen}
+        style={{ '--navigation-size': `${navigationResize.width}px`, '--comment-size': `${commentResize.width}px` } as CSSProperties}>
         <WorkspaceNavigation workspace={workspace} view={navigationView} open={navigationOpen} editor={editor}
           readOnly={documentMode === 'preview'} content={activePage.content}
-          onView={selectNavigation} onClose={() => setNavigationOpen(false)} onActivate={openPage} onCreate={newPage}
+          onView={selectNavigation}
+          onOpen={next => { if (next) setNavigationView(next); setNavigationOpen(true) }}
+          onClose={() => setNavigationOpen(false)} onActivate={openPage} onCreate={newPage}
           onIcon={(id, icon) => editPage(id, { icon })} onAction={(action, id) => void pageAction(action, id)}
           searchContent={searchContent} onRestore={id => change(current => restoreTrashedPage(current, id))}
-          onPurge={id => setDialog({ kind: 'purge', pageId: id })} onEmptyTrash={() => setDialog({ kind: 'empty-trash' })} />
+          onPurge={id => setDialog({ kind: 'purge', pageId: id })} onEmptyTrash={() => setDialog({ kind: 'empty-trash' })}
+          resize={navigationResize} />
         {loadedPage ? documentMode === 'preview'
           ? <PagePreview key={`preview-${activePage.id}`} page={loadedPage} anchor={anchor} commentsOpen={commentsOpen}
-            onCommentsOpen={showComments} restoreScrollY={modeSwitchScroll.current} />
+            onCommentsOpen={showComments} restoreScrollY={modeSwitchScroll.current} commentResize={commentResize} />
           : <PageEditor key={`edit-${activePage.id}`} page={loadedPage} extensions={extensions} anchor={anchor} commentsOpen={commentsOpen}
             onCommentsOpen={showComments} onEditorReady={editorReady} onEdit={editPage} onStageContent={stageContent} onHoldImageAssets={holdEditorAssets}
             onImport={file => void chooseMarkdownFile(file)} onDetachedImages={insertDetachedImages} onNotice={setNotice}
-            restoreScrollY={modeSwitchScroll.current} />
+            restoreScrollY={modeSwitchScroll.current} commentResize={commentResize} />
           : <main className="document-surface" aria-busy={!loadFailed}>
             <div className="workspace-load" role="status">
               {loadFailed ? <>无法读取页面正文。 <button type="button" onClick={retry}>重试</button></> : '正在加载页面…'}

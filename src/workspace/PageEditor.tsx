@@ -4,6 +4,7 @@ import type { Node as ProseMirrorNode } from '@tiptap/pm/model'
 import { TextSelection } from '@tiptap/pm/state'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { CommentSidebar } from '../components/CommentSidebar'
+import type { SidebarResizeControl } from '../components/sidebar-resize'
 import type { CommentThread } from '../editor/comments'
 import { BlockHandleOverlay } from '../editor/components/BlockHandleOverlay'
 import { BubbleToolbar } from '../editor/components/BubbleToolbar'
@@ -37,6 +38,7 @@ interface PageEditorProps {
   readonly onDetachedImages?: (pageId: string, images: readonly ImageAttributes[], pos: number) => Promise<void>
   readonly onNotice?: (notice: string) => void
   readonly restoreScrollY?: number | null
+  readonly commentResize?: SidebarResizeControl
 }
 
 function commentId() {
@@ -48,7 +50,7 @@ function hasFilePayload(data: DataTransfer) {
 }
 
 export function PageEditor({ page, extensions, anchor, commentsOpen, onCommentsOpen, onEditorReady, onEdit, onStageContent,
-  onHoldImageAssets, onImport, onDetachedImages, onNotice, restoreScrollY = null }: PageEditorProps) {
+  onHoldImageAssets, onImport, onDetachedImages, onNotice, restoreScrollY = null, commentResize }: PageEditorProps) {
   const surface = useRef<HTMLElement>(null)
   const initialContent = useRef(page.content)
   const normalizedOnMount = useRef(false)
@@ -200,7 +202,8 @@ export function PageEditor({ page, extensions, anchor, commentsOpen, onCommentsO
         </EditorContent>
       </main>
       {commentsOpen && <CommentSidebar threads={page.comments} active={activeComment} onLocate={locateComment} onReply={reply}
-        onResolve={id => closeThread(id, true)} onDelete={id => closeThread(id, false)} onClose={() => onCommentsOpen(false)} />}
+        onResolve={id => closeThread(id, true)} onDelete={id => closeThread(id, false)} onClose={() => onCommentsOpen(false)}
+        resize={commentResize} />}
       {editor && <>
         <BubbleToolbar editor={editor} onComment={beginComment} />
         <InlineMathOverlay editor={editor} />

@@ -1,9 +1,11 @@
 import type { Editor } from '@tiptap/core'
-import { ChevronRight, Copy, Ellipsis, FileDown, FolderInput, List, PanelLeftClose, Pencil, Plus, Search, Trash2 } from 'lucide-react'
+import { ChevronRight, Copy, Ellipsis, FileDown, Files, FolderInput, List, PanelLeftClose, PanelLeftOpen, Pencil, Plus, Search, Trash2 } from 'lucide-react'
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { CSSProperties } from 'react'
 import { createPortal } from 'react-dom'
 import { OutlineSidebar } from '../components/OutlineSidebar'
+import { SidebarResizeHandle } from '../components/sidebar-resize'
+import type { SidebarResizeControl } from '../components/sidebar-resize'
 import { useAnchoredPosition } from '../editor/components/editor-ui'
 import { findPage, pageAncestors, pagesByParent, pageTitle } from './page-store'
 import type { WorkspaceState } from './page-store'
@@ -37,6 +39,7 @@ interface NavigationProps {
   readonly readOnly?: boolean
   readonly content?: JSONContent
   readonly onView: (view: NavigationView) => void
+  readonly onOpen?: (view?: NavigationView) => void
   readonly onClose: () => void
   readonly onActivate: (id: string) => void
   readonly onCreate: (parentId: string | null) => void
@@ -46,6 +49,7 @@ interface NavigationProps {
   readonly onRestore?: (id: string) => void
   readonly onPurge?: (id: string) => void
   readonly onEmptyTrash?: () => void
+  readonly resize?: SidebarResizeControl
 }
 
 interface OpenPopover {
@@ -125,8 +129,8 @@ function matchingPages(workspace: WorkspaceState<PageMetadata>, query: string): 
   return matches
 }
 
-export function WorkspaceNavigation({ workspace, view, open, editor, onView, onClose, onActivate, onCreate, onIcon, onAction,
-  readOnly = false, content, searchContent, onRestore, onPurge, onEmptyTrash }: NavigationProps) {
+export function WorkspaceNavigation({ workspace, view, open, editor, onView, onOpen, onClose, onActivate, onCreate, onIcon, onAction,
+  readOnly = false, content, searchContent, onRestore, onPurge, onEmptyTrash, resize }: NavigationProps) {
   const [query, setQuery] = useState('')
   const [collapsed, setCollapsed] = useState<ReadonlySet<string>>(() => new Set())
   const [popover, setPopover] = useState<OpenPopover | null>(null)
@@ -233,7 +237,31 @@ export function WorkspaceNavigation({ workspace, view, open, editor, onView, onC
     })
   }
 
-  if (!open) return null
+  if (!open) {
+    if (!onOpen) return null
+    return (
+      <aside className="workspace-sidebar workspace-navigation workspace-navigation-rail" id="workspace-navigation"
+        data-collapsed="true" aria-label="工作区导航（已收起）">
+        <button type="button" className="icon-control" aria-label="展开导航" title="展开导航"
+          onClick={() => onOpen()}>
+          <PanelLeftOpen size={16} aria-hidden="true" />
+        </button>
+        <span className="navigation-rail-divider" aria-hidden="true" />
+        <button type="button" className="icon-control" aria-label="展开页面" title="页面"
+          aria-pressed={view === 'pages'} onClick={() => onOpen('pages')}>
+          <Files size={16} aria-hidden="true" />
+        </button>
+        <button type="button" className="icon-control" aria-label="展开目录" title="目录"
+          aria-pressed={view === 'outline'} onClick={() => onOpen('outline')}>
+          <List size={16} aria-hidden="true" />
+        </button>
+        <button type="button" className="icon-control" aria-label="新建顶层页面" title="新建顶层页面"
+          onClick={() => add(null)}>
+          <Plus size={16} aria-hidden="true" />
+        </button>
+      </aside>
+    )
+  }
 
   return (
     <aside className="workspace-sidebar workspace-navigation" id="workspace-navigation" aria-label="工作区导航">
@@ -292,6 +320,7 @@ export function WorkspaceNavigation({ workspace, view, open, editor, onView, onC
         <div className="sidebar-heading navigation-outline-heading"><List size={16} aria-hidden="true" /><h2>目录</h2></div>
         <OutlineSidebar key={workspace.activePageId} editor={editor} content={content} />
       </>}
+      {resize && <SidebarResizeHandle edge="right" label="调整左侧导航栏宽度" control={resize} />}
     </aside>
   )
 }

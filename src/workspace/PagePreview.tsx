@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { CommentSidebar } from '../components/CommentSidebar'
+import type { SidebarResizeControl } from '../components/sidebar-resize'
 import type { CommentThread } from '../editor/comments'
 import { DocumentPreview } from '../editor/preview/DocumentPreview'
 import type { PageRecord } from './page-store'
@@ -11,6 +12,7 @@ interface PagePreviewProps {
   readonly onCommentsOpen: (open: boolean) => void
   readonly restoreScrollY?: number | null
   readonly initialScroll?: 'top' | 'bottom'
+  readonly commentResize?: SidebarResizeControl
 }
 
 function revealPreviewAnchor(root: HTMLElement, selector: string) {
@@ -27,7 +29,7 @@ function revealPreviewAnchor(root: HTMLElement, selector: string) {
   win.requestAnimationFrame(() => target?.scrollIntoView?.({ behavior: reduced ? 'auto' : 'smooth', block: 'start' }))
 }
 
-export function PagePreview({ page, anchor, commentsOpen, onCommentsOpen, restoreScrollY = null, initialScroll = 'top' }: PagePreviewProps) {
+export function PagePreview({ page, anchor, commentsOpen, onCommentsOpen, restoreScrollY = null, initialScroll = 'top', commentResize }: PagePreviewProps) {
   const surface = useRef<HTMLElement>(null)
   const pendingComment = useRef<string | null>(null)
   const [activeComment, setActiveComment] = useState<string | null>(null)
@@ -73,6 +75,7 @@ export function PagePreview({ page, anchor, commentsOpen, onCommentsOpen, restor
       <DocumentPreview content={page.content} activeComment={activeComment} onComment={openComment} eagerEdge={initialScroll} />
     </main>
     {commentsOpen && <CommentSidebar threads={page.comments} active={activeComment} onLocate={locateComment}
-      onReply={() => {}} onResolve={() => {}} onDelete={() => {}} onClose={() => onCommentsOpen(false)} readOnly />}
+      onReply={() => {}} onResolve={() => {}} onDelete={() => {}} onClose={() => onCommentsOpen(false)} readOnly
+      resize={commentResize} />}
   </>
 }

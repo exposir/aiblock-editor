@@ -1,8 +1,10 @@
 import type { JSONContent } from '@tiptap/core'
-import { ChevronRight, List, PanelLeftClose, Search } from 'lucide-react'
+import { ChevronRight, Layers, List, PanelLeftClose, PanelLeftOpen, Search } from 'lucide-react'
 import { useEffect, useMemo, useState } from 'react'
 import type { ReactElement } from 'react'
 import { OutlineSidebar } from '../components/OutlineSidebar'
+import { SidebarResizeHandle } from '../components/sidebar-resize'
+import type { SidebarResizeControl } from '../components/sidebar-resize'
 import type { PaseoAgent, PaseoAgentStatus, PaseoProject, PaseoTreeSnapshot, PaseoWorkspace } from './paseo-types'
 
 export type PaseoNavigationView = 'windows' | 'outline'
@@ -19,8 +21,10 @@ interface PaseoNavigationProps {
   readonly selectedAgentId: string | null
   readonly content?: JSONContent
   readonly onView: (view: PaseoNavigationView) => void
+  readonly onOpen?: (view?: PaseoNavigationView) => void
   readonly onClose: () => void
   readonly onSelect: (agentId: string) => void
+  readonly resize?: SidebarResizeControl
 }
 
 interface WorkspaceNode {
@@ -246,7 +250,7 @@ function readSort(): PaseoWindowSort {
   }
 }
 
-export function PaseoNavigation({ tree, open, view, selectedAgentId, content, onView, onClose, onSelect }:
+export function PaseoNavigation({ tree, open, view, selectedAgentId, content, onView, onOpen, onClose, onSelect, resize }:
   PaseoNavigationProps) {
   const [query, setQuery] = useState('')
   const [filter, setFilter] = useState<PaseoWindowFilter>(readFilter)
@@ -327,7 +331,27 @@ export function PaseoNavigation({ tree, open, view, selectedAgentId, content, on
     onSelect(agentId)
   }
 
-  if (!open) return null
+  if (!open) {
+    if (!onOpen) return null
+    return (
+      <aside className="workspace-sidebar workspace-navigation paseo-navigation workspace-navigation-rail"
+        id="workspace-navigation" data-collapsed="true" aria-label="Paseo 导航（已收起）">
+        <button type="button" className="icon-control" aria-label="展开 Paseo 导航" title="展开导航"
+          onClick={() => onOpen()}>
+          <PanelLeftOpen size={16} aria-hidden="true" />
+        </button>
+        <span className="navigation-rail-divider" aria-hidden="true" />
+        <button type="button" className="icon-control" aria-label="展开窗口" title="窗口"
+          aria-pressed={view === 'windows'} onClick={() => onOpen('windows')}>
+          <Layers size={16} aria-hidden="true" />
+        </button>
+        <button type="button" className="icon-control" aria-label="展开目录" title="目录"
+          aria-pressed={view === 'outline'} onClick={() => onOpen('outline')}>
+          <List size={16} aria-hidden="true" />
+        </button>
+      </aside>
+    )
+  }
 
   function workspaceRows(nodes: readonly WorkspaceNode[], depth: number, seen = new Set<string>()): ReactElement[] {
     return nodes.flatMap(node => {
@@ -450,5 +474,6 @@ export function PaseoNavigation({ tree, open, view, selectedAgentId, content, on
       </div>
       <div className="page-count">{workspaceCount} 个窗口 · {tree.orphanAgents.length ? `${tree.orphanAgents.length} 个未归属` : 'Paseo'}</div>
     </>}
+    {resize && <SidebarResizeHandle edge="right" label="调整 Paseo 导航栏宽度" control={resize} />}
   </aside>
 }

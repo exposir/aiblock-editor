@@ -135,8 +135,21 @@ describe('WorkspaceNavigation', () => {
     rerender(<WorkspaceNavigation {...props({ view: 'outline' })} />)
   })
 
-  it('closed: open=false 不渲染导航容器', () => {
+  it('closed: open=false 无 onOpen 时不渲染导航容器，提供 onOpen 时收起为极窄图标栏', async () => {
+    const user = userEvent.setup()
     const { container } = render(<WorkspaceNavigation {...props({ open: false })} />)
     expect(container).toBeEmptyDOMElement()
+
+    const onOpen = vi.fn()
+    const onCreate = vi.fn()
+    render(<WorkspaceNavigation {...props({ open: false, onOpen, onCreate })} />)
+    const rail = screen.getByRole('complementary', { name: '工作区导航（已收起）' })
+    expect(rail).toHaveAttribute('data-collapsed', 'true')
+    await user.click(within(rail).getByRole('button', { name: '展开导航' }))
+    expect(onOpen).toHaveBeenCalledWith()
+    await user.click(within(rail).getByRole('button', { name: '展开目录' }))
+    expect(onOpen).toHaveBeenCalledWith('outline')
+    await user.click(within(rail).getByRole('button', { name: '新建顶层页面' }))
+    expect(onCreate).toHaveBeenCalledWith(null)
   })
 })

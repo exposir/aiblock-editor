@@ -1,8 +1,10 @@
 import type { Schema } from '@tiptap/pm/model'
 import { ArrowDownUp, Check, ClipboardCopy, FilePlus2, FileText, List, Lock, PanelLeft, RefreshCw } from 'lucide-react'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import type { CSSProperties } from 'react'
 import { ThemeControl, SourceControl } from '../components/EditorControls'
 import type { Appearance, DocumentSource } from '../components/EditorControls'
+import { NAVIGATION_SIDEBAR_CONFIG, useSidebarWidth } from '../components/sidebar-resize'
 import type { DesktopBridge } from '../desktop/bridge'
 import { PagePreview } from '../workspace/PagePreview'
 import type { PageRecord } from '../workspace/page-store'
@@ -162,6 +164,7 @@ export function PaseoWorkspace({ bridge, schema, appearance, onSourceChange, onS
   const [messageOrder, setMessageOrder] = useState<PaseoMessageOrder>(readMessageOrder)
   const [navigationOpen, setNavigationOpen] = useState(wideViewport)
   const [navigationView, setNavigationView] = useState<PaseoNavigationView>('windows')
+  const navigationResize = useSidebarWidth(NAVIGATION_SIDEBAR_CONFIG)
   const [notice, setNotice] = useState('')
   const [copied, setCopied] = useState(false)
   const treeRequest = useRef(0)
@@ -497,9 +500,13 @@ export function PaseoWorkspace({ bridge, schema, appearance, onSourceChange, onS
         <ThemeControl {...appearance} />
       </div>
     </header>
-    <div className="workspace paseo-workspace-shell" data-navigation={navigationOpen} data-comments="false">
+    <div className="workspace paseo-workspace-shell" data-navigation={navigationOpen} data-comments="false"
+      style={{ '--navigation-size': `${navigationResize.width}px` } as CSSProperties}>
       <PaseoNavigation tree={empty} open={navigationOpen} view={navigationView} selectedAgentId={selectedAgentId}
-        content={document.content} onView={setNavigationView} onClose={() => setNavigationOpen(false)} onSelect={selectAgent} />
+        content={document.content} onView={setNavigationView}
+        onOpen={next => { if (next) setNavigationView(next); setNavigationOpen(true) }}
+        onClose={() => setNavigationOpen(false)} onSelect={selectAgent}
+        resize={navigationResize} />
       {(treeLoading && !tree) || (selectedAgentId && !logs && !logsFailed)
         ? <main className="document-surface paseo-load" aria-busy="true">
             <div className="workspace-load" role="status">正在读取 Paseo 窗口…</div>

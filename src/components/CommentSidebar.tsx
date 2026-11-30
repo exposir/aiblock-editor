@@ -1,6 +1,8 @@
 import { Check, MessageCircle, PanelRightClose, Trash2 } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import type { CommentThread } from '../editor/comments'
+import { SidebarResizeHandle } from './sidebar-resize'
+import type { SidebarResizeControl } from './sidebar-resize'
 
 interface CommentSidebarProps {
   readonly threads: readonly CommentThread[]
@@ -11,6 +13,7 @@ interface CommentSidebarProps {
   readonly onDelete: (id: string) => void
   readonly onClose: () => void
   readonly readOnly?: boolean
+  readonly resize?: SidebarResizeControl
 }
 
 function ThreadCard({ thread, chosen, readOnly, onLocate, onReply, onResolve, onDelete }:
@@ -61,9 +64,10 @@ function ThreadCard({ thread, chosen, readOnly, onLocate, onReply, onResolve, on
   )
 }
 
-export function CommentSidebar({ threads, active, readOnly = false, onClose, ...actions }: CommentSidebarProps) {
+export function CommentSidebar({ threads, active, readOnly = false, onClose, resize, ...actions }: CommentSidebarProps) {
   return (
     <aside className="workspace-sidebar comment-sidebar" id="document-comments" aria-label="评论">
+      {resize && <SidebarResizeHandle edge="left" label="调整评论侧栏宽度" control={resize} />}
       <div className="sidebar-heading"><MessageCircle size={16} aria-hidden="true" /><h2>评论</h2>
         <button type="button" className="icon-control" aria-label="收起评论" onClick={onClose}>
           <PanelRightClose size={16} aria-hidden="true" />
