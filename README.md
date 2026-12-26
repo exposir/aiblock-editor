@@ -2,6 +2,8 @@
 
 # AIBlock Editor
 
+[![License: MITNC-1.1](https://img.shields.io/badge/License-MITNC--1.1-red.svg)](https://github.com/the-shop/mitnc/blob/v1.1/LICENSE)
+
 用块组织长文档的本地编辑器，支持浏览器、macOS 桌面端和面向 AI 工具的 CLI。
 
 [![在线文档](https://img.shields.io/badge/文档-在线阅读-C96442)](https://exposir.github.io/aiblock-editor/)

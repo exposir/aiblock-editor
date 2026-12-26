@@ -9,7 +9,7 @@
   },
   "homepage": "https://github.com/exposir/aiblock-editor",
   "private": true,
-  "license": "MIT",
+  "license": "SEE LICENSE IN LICENSE",
   "type": "module",
   "packageManager": "pnpm@12.21.0",
   "engines": {
