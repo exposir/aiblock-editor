@@ -75,6 +75,14 @@ pnpm cli -- gc --dry-run
 
 [Agent Skill](skills/aiblock-doc/SKILL.md) 说明如何让 AI 工具定位工作区、读写页面和处理版本冲突。[CLI 在线使用指南](https://exposir.github.io/aiblock-editor/guide/cli-and-skill)
 
+安装 Agent Skill 到本机 AI 工具（Claude Code `~/.claude/skills/aiblock-doc`、Codex `~/.agents/skills/aiblock-doc`、Antigravity `~/.gemini/config/skills/aiblock-doc`、Cursor `~/.cursor/skills/aiblock-doc`）：
+
+```sh
+skills_dir="$HOME/.agents/skills"
+mkdir -p "$skills_dir"
+ln -s "$PWD/skills/aiblock-doc" "$skills_dir/aiblock-doc"
+```
+
 ## 文档导航
 
 | 页面 | 内容 |

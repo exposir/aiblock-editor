@@ -1,5 +1,13 @@
 # aiblock-doc CLI 参考
 
+## 目录
+
+- [命令与参数](#命令与参数)
+- [JSON 信封与退出码](#json-信封与退出码)
+- [实际响应样例](#实际响应样例)
+- [Markdown 扩展块](#markdown-扩展块)
+- [Electron 热同步和冲突](#electron-热同步和冲突)
+
 CLI 操作本地 Electron v2 工作区。运行 `aiblock-doc --help` 查看当前二进制的用法，运行 `aiblock-doc --version` 或 `-v` 查看版本。以下 JSON 是响应结构示例，UUID、时间、标签和资产哈希随工作区变化，只能用于理解输出。实际调用总是读取当前工作区的值。
 
 <!-- #region command-contract -->
